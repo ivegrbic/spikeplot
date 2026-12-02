@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spikeplot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quiet, precise darkroom tool for an astrophotographer.
+   IDEA: an observatory plate you mark star by star with a loupe and grease pencil.
+   PICTURE: the photo itself, full height, with spikes drawn live on the stars you pick.
+   COLOUR and TYPE: night sky #05070d, panel ink #0b1019, ice-blue markers, one star-gold accent for the selection; Instrument Sans.
+   LAYOUT: control rail left, plate fills the rest; stacks to plate-then-controls under 760px. */
+:root{color-scheme:dark;--bg:#05070d;--panel:#0b1019;--line:#1b2333;--ink:#dfe6f2;--dim:#8792a8;--ice:#8fd3ff;--gold:#ffcf6b;--warn:#ff8a7a}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Instrument Sans",system-ui,-apple-system,sans-serif;overflow:hidden}
+.app{display:grid;grid-template-columns:316px minmax(0,1fr);height:100dvh}
+.rail{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:18px 18px 28px}
+h1{font-size:24px;line-height:1.05;margin:0 0 2px;font-weight:600;letter-spacing:-.01em}
+.sub{color:var(--dim);font-size:13px;margin:0 0 16px}
+h2{font-size:13px;font-weight:600;color:var(--dim);margin:20px 0 8px;padding-top:14px;border-top:1px solid var(--line)}
+.btn{font:inherit;font-size:14px;color:var(--ink);background:#141b29;border:1px solid #26314a;border-radius:8px;min-height:38px;padding:0 12px;cursor:pointer}
+.btn:hover{background:#1a2335}.btn:focus-visible,input:focus-visible{outline:2px solid var(--ice);outline-offset:2px}
+.btn.primary{background:var(--ice);color:#04121d;border-color:var(--ice);font-weight:600}
+.btn.primary:hover{background:#b3e2ff}
+.btn:disabled{opacity:.4;cursor:default}
+.row2{display:flex;gap:8px;flex-wrap:wrap}.row2 .btn{flex:1}
+.file{font-size:13px;color:var(--dim);margin-top:8px;overflow-wrap:anywhere}
+.ctl{display:grid;grid-template-columns:96px minmax(0,1fr) 46px;align-items:center;gap:8px;min-height:34px}
+.ctl label{font-size:14px}
+.ctl output{font-size:13px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--ice);height:26px;margin:0}
+.seg{display:flex;border:1px solid #26314a;border-radius:8px;overflow:hidden;margin-bottom:6px}
+.seg button{flex:1;font:inherit;font-size:13px;background:transparent;color:var(--ink);border:0;min-height:34px;cursor:pointer}
+.seg button+button{border-left:1px solid #26314a}
+.seg button[aria-pressed=true]{background:#1e2a40;color:var(--ice);font-weight:600}
+.selinfo{display:flex;align-items:center;gap:10px;font-size:14px;margin-bottom:6px;min-height:24px}
+.sw{width:18px;height:18px;border-radius:50%;border:1px solid #ffffff40;flex:none}
+.empty{font-size:13px;color:var(--dim);margin:0}
+.status{font-size:13px;color:var(--dim);min-height:20px;margin-top:8px}
+.status.err{color:var(--warn)}
+.stage{position:relative;overflow:hidden;background:#020306;touch-action:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+.stage.panning canvas{cursor:grabbing}
+.bar{position:absolute;top:12px;left:12px;right:12px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+.bar>*{pointer-events:auto}
+.bar .btn{background:#0b1019d9;backdrop-filter:blur(6px);min-height:34px;font-size:13px}
+.bar .btn[aria-pressed=true]{color:var(--ice);border-color:#3a5a80}
+.zoom{align-self:center;font-size:13px;color:var(--dim);background:#0b1019d9;border-radius:8px;padding:6px 10px;font-variant-numeric:tabular-nums}
+.hint{position:absolute;left:12px;right:12px;bottom:10px;font-size:12.5px;color:#aab4c8;text-align:center;pointer-events:none;text-shadow:0 1px 3px #000}
+.demo{position:absolute;right:12px;bottom:34px;font-size:13px;color:var(--gold);background:#0b1019d9;border-radius:8px;padding:6px 10px}
+.drop{position:absolute;inset:0;display:none;place-items:center;background:#05070dcc;border:2px dashed var(--ice);font-size:20px;color:var(--ice);z-index:5}
+.stage.over .drop{display:grid}
+.modal{position:fixed;inset:0;background:#000c;display:none;place-items:center;z-index:9;padding:20px}
+.modal.on{display:grid}
+.modal div{max-width:min(900px,100%);text-align:center}
+.modal img{max-width:100%;max-height:70vh;border:1px solid var(--line)}
+kbd{font:inherit;font-size:12px;border:1px solid #33405c;border-radius:4px;padding:0 4px}
+@media(max-width:760px){
+  body{overflow:auto}
+  .app{display:flex;flex-direction:column-reverse;height:auto}
+  .stage{height:64vh;min-height:360px}
+  .rail{border-right:0;border-top:1px solid var(--line)}
+  .hint{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <h1>Spikeplot</h1>
+    <p class="sub">Diffraction spikes on the stars you choose.</p>
+
+    <div class="row2">
+      <button class="btn primary" id="openBtn">Open photo…</button>
+    </div>
+    <input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden>
+    <div class="file" id="fileInfo">JPEG, PNG or WebP. Or drop a file on the image. Your photo stays on this computer.</div>
+
+    <h2>Auto-place · biggest stars</h2>
+    <div class="ctl"><label for="autoN">Stars</label><input type="range" id="autoN" min="1" max="60" step="1" value="7"><output id="autoNo">7</output></div>
+    <div class="row2" style="margin-top:6px"><button class="btn primary" id="autoBtn">Find biggest stars</button></div>
+    <p class="empty" style="margin-top:8px">Running it again replaces the auto-placed spikes. Stars you clicked yourself, moved or edited stay.</p>
+
+    <h2>Optics · all stars</h2>
+    <div class="seg" role="group" aria-label="Spike pattern" id="arms"></div>
+    <div id="optics"></div>
+
+    <h2>Selected star</h2>
+    <div class="selinfo" id="selInfo"></div>
+    <div id="per"></div>
+    <div class="row2" style="margin-top:8px">
+      <button class="btn" id="delBtn">Delete star</button>
+      <button class="btn" id="clearBtn">Clear all</button>
+    </div>
+
+    <h2>Export · full resolution</h2>
+    <div class="row2">
+      <button class="btn primary" id="pngBtn">Save PNG</button>
+      <button class="btn" id="jpgBtn">Save JPEG</button>
+    </div>
+    <div class="status" id="status" role="status"></div>
+  </aside>
+
+  <main class="stage" id="stage">
+    <canvas id="view" aria-label="Photo with diffraction spikes. Click a star to add spikes."></canvas>
+    <div class="bar">
+      <button class="btn" id="fitBtn" title="Fit (F)">Fit</button>
+      <button class="btn" id="outBtn" title="Zoom out">−</button>
+      <button class="btn" id="inBtn" title="Zoom in">+</button>
+      <span class="zoom" id="zoomLbl">100%</span>
+      <button class="btn" id="undoBtn" title="Undo (⌘Z)">Undo</button>
+      <button class="btn" id="redoBtn" title="Redo (⇧⌘Z)">Redo</button>
+      <button class="btn" id="mkBtn" aria-pressed="true" title="Markers (H)">Markers</button>
+      <button class="btn" id="cmpBtn" title="Hold to see the original (hold B)">Hold: original</button>
+    </div>
+    <div class="demo" id="demoTag">Generated demo sky. Open your own photo to start.</div>
+    <div class="hint">Click a star to add spikes · drag a marker to move it · drag the sky to pan · scroll to zoom · <kbd>⌫</kbd> delete · <kbd>⌥</kbd>-click places without snapping</div>
+    <div class="drop">Drop the photo here</div>
+  </main>
+</div>
+
+<div class="modal" id="modal"><div>
+  <p>Your browser blocked the download here. Right-click the image and choose <b>Save Image As…</b></p>
+  <img id="modalImg" alt="Finished image">
+  <p><button class="btn" id="modalClose">Close</button></p>
+</div></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ---------- state ----------
+const DEF = {arms: 4, rot: 45, len: 1, thick: 1, bright: 0.9, glow: 0.45, band: 0.25, chroma: 0.3, tint: 0.65, halo: 0.25};
+let G = {...DEF};
+try { Object.assign(G, JSON.parse(localStorage.getItem('spikeplot-optics') || '{}')); } catch (e) {}
+let stars = [], sel = null, nextId = 1;
+let W = 0, H = 0, fileName = 'image';
+const src = document.createElement('canvas'), sctx = src.getContext('2d', {willReadFrequently: true});
+const spk = document.createElement('canvas'), kctx = spk.getContext('2d');
+const view = $('view'), vctx = view.getContext('2d');
+let S = 1, ox = 0, oy = 0, dpr = 1, showMarkers = true, showSpikes = true;
+const hist = [], redo = [];
+
+// ---------- controls ----------
+const OPT = [
+  ['rot', 'Rotation', 0, 180, 1, v => v.toFixed(0) + '°'],
+  ['len', 'Length', 0.2, 4, 0.01, v => v.toFixed(2) + '×'],
+  ['thick', 'Thickness', 0.2, 4, 0.01, v => v.toFixed(2) + '×'],
+  ['bright', 'Brightness', 0.1, 1.5, 0.01, v => Math.round(v * 100) + '%'],
+  ['glow', 'Glow', 0, 1, 0.01, v => Math.round(v * 100) + '%'],
+  ['band', 'Banding', 0, 1, 0.01, v => Math.round(v * 100) + '%'],
+  ['chroma', 'Colour fringe', 0, 1, 0.01, v => Math.round(v * 100) + '%'],
+  ['tint', 'Star colour', 0, 1, 0.01, v => Math.round(v * 100) + '%'],
+  ['halo', 'Core halo', 0, 1, 0.01, v => Math.round(v * 100) + '%'],
+];
+const PER = [
+  ['len', 'Length', 0.1, 4, 0.01, v => v.toFixed(2) + '×'],
+  ['thick', 'Thickness', 0.1, 4, 0.01, v => v.toFixed(2) + '×'],
+  ['gain', 'Brightness', 0.1, 2, 0.01, v => Math.round(v * 100) + '%'],
+];
+const ctlHTML = (pre, [k, label, mn, mx, st]) =>
+  `<div class="ctl"><label for="${pre}${k}">${label}</label><input type="range" id="${pre}${k}" min="${mn}" max="${mx}" step="${st}"><output id="${pre}${k}o"></output></div>`;
+$('optics').innerHTML = OPT.map(o => ctlHTML('g-', o)).join('');
+$('per').innerHTML = PER.map(o => ctlHTML('p-', o)).join('');
+const ARMS = [[4, '4 spikes'], [6, '6'], [8, '8'], ['jwst', 'JWST']];
+$('arms').innerHTML = ARMS.map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('');
+
+let sliding = false;
+function bindSlider(input, get, set, fmt, out) {
+  input.addEventListener('input', () => {
+    if (!sliding) { pushHist(); sliding = true; }
+    set(parseFloat(input.value)); out.textContent = fmt(parseFloat(input.value)); scheduleRender();
+  });
+  input.addEventListener('change', () => { sliding = false; saveOptics(); });
+}
+OPT.forEach(([k, , , , , fmt]) => bindSlider($('g-' + k), () => G[k], v => G[k] = v, fmt, $('g-' + k + 'o')));
+PER.forEach(([k, , , , , fmt]) => bindSlider($('p-' + k), null, v => { const s = cur(); if (s) { s[k] = v; s.auto = false; } }, fmt, $('p-' + k + 'o')));
+$('arms').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  pushHist(); G.arms = b.dataset.v === 'jwst' ? 'jwst' : +b.dataset.v; saveOptics(); syncUI(); scheduleRender();
+});
+
+function syncUI() {
+  OPT.forEach(([k, , , , , fmt]) => { $('g-' + k).value = G[k]; $('g-' + k + 'o').textContent = fmt(G[k]); });
+  for (const b of $('arms').children) b.setAttribute('aria-pressed', String(b.dataset.v == G.arms));
+  const s = cur();
+  PER.forEach(([k, , , , , fmt]) => {
+    const i = $('p-' + k); i.disabled = !s;
+    i.value = s ? s[k] : 1; $('p-' + k + 'o').textContent = s ? fmt(s[k]) : '–';
+  });
+  $('delBtn').disabled = !s; $('clearBtn').disabled = !stars.length;
+  const info = $('selInfo'); info.textContent = '';
+  if (s) {
+    const sw = document.createElement('span'); sw.className = 'sw';
+    sw.style.background = `rgb(${normCol(s.col).map(Math.round).join(',')})`;
+    const t = document.createElement('span');
+    t.textContent = `Star ${stars.indexOf(s) + 1} of ${stars.length} · radius ${s.r.toFixed(1)} px`;
+    info.append(sw, t);
+  } else {
+    const p = document.createElement('p'); p.className = 'empty';
+    p.textContent = stars.length ? `${stars.length} star${stars.length > 1 ? 's' : ''} with spikes. Click a marker to fine-tune it.` : 'Click a star in the photo to give it spikes.';
+    info.append(p);
+  }
+  $('undoBtn').disabled = !hist.length; $('redoBtn').disabled = !redo.length;
+  $('pngBtn').disabled = $('jpgBtn').disabled = !W;
+}
+const cur = () => stars.find(s => s.id === sel) || null;
+function saveOptics() { try { localStorage.setItem('spikeplot-optics', JSON.stringify(G)); } catch (e) {} }
+
+// ---------- history ----------
+const snap = () => JSON.stringify({stars, G, sel});
+function pushHist() { hist.push(snap()); if (hist.length > 150) hist.shift(); redo.length = 0; }
+function restore(str) { const o = JSON.parse(str); stars = o.stars; G = o.G; sel = o.sel; syncUI(); scheduleRender(); saveOptics(); }
+function undo() { if (!hist.length) return; redo.push(snap()); restore(hist.pop()); }
+function redoFn() { if (!redo.length) return; hist.push(snap()); restore(redo.pop()); }
+
+// ---------- star finding ----------
+function findStar(ix, iy, R) {
+  R = Math.round(clamp(R, 6, 220));
+  const x0 = clamp(Math.round(ix) - R, 0, W - 1), y0 = clamp(Math.round(iy) - R, 0, H - 1);
+  const x1 = clamp(Math.round(ix) + R, 1, W), y1 = clamp(Math.round(iy) + R, 1, H);
+  const w = x1 - x0, h = y1 - y0, plain = {x: ix, y: iy, r: 4, col: [255, 255, 255]};
+  if (w < 3 || h < 3) return plain;
+  const d = sctx.getImageData(x0, y0, w, h).data, n = w * h, L = new Float32Array(n);
+  let best = -1, mi = 0;
+  for (let i = 0; i < n; i++) {
+    L[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+    const dx = (i % w) + x0 - ix, dy = ((i / w) | 0) + y0 - iy, q = (dx * dx + dy * dy) / (R * R);
+    const sc = L[i] * (1 - 0.5 * q);
+    if (q <= 1 && sc > best) { best = sc; mi = i; }
+  }
+  const sorted = Float32Array.from(L).sort(), bg = sorted[(n * 0.2) | 0], peak = L[mi];
+  if (peak - bg < 12) return plain;
+  const thr = bg + 0.5 * (peak - bg), seen = new Uint8Array(n), stack = [mi];
+  let sx = 0, sy = 0, sw = 0, cnt = 0, ar = 0, ag = 0, ab = 0; seen[mi] = 1;
+  while (stack.length) {
+    const i = stack.pop(), x = i % w, y = (i / w) | 0, wt = L[i] - thr + 1;
+    sx += (x + 0.5) * wt; sy += (y + 0.5) * wt; sw += wt; cnt++;
+    ar += d[i * 4]; ag += d[i * 4 + 1]; ab += d[i * 4 + 2];
+    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1])
+      if (j >= 0 && !seen[j] && L[j] >= thr) { seen[j] = 1; stack.push(j); }
+  }
+  const cx = sx / sw, cy = sy / sw, r = Math.max(1.5, Math.sqrt(cnt / Math.PI));
+  // colour from the unsaturated wings of the star
+  const lo = bg + 0.12 * (peak - bg), hi = bg + 0.6 * (peak - bg), rr = (r * 4) ** 2;
+  let cr = 0, cg = 0, cb = 0, cc = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = (i % w) + 0.5 - cx, dy = ((i / w) | 0) + 0.5 - cy;
+    if (dx * dx + dy * dy > rr || L[i] < lo || L[i] > hi) continue;
+    const r8 = d[i * 4], g8 = d[i * 4 + 1], b8 = d[i * 4 + 2];
+    if (Math.max(r8, g8, b8) >= 250) continue;
+    cr += r8; cg += g8; cb += b8; cc++;
+  }
+  const col = cc > 4 ? [cr / cc, cg / cc, cb / cc] : [ar / cnt, ag / cnt, ab / cnt];
+  return {x: x0 + cx, y: y0 + cy, r, col};
+}
+function addStar(ix, iy, snapIt) {
+  const f = snapIt ? findStar(ix, iy, 26 / S) : {x: ix, y: iy, r: 4, col: [255, 255, 255]};
+  pushHist();
+  const s = {id: nextId++, x: f.x, y: f.y, r: f.r, col: f.col, len: 1, thick: 1, gain: 1};
+  stars.push(s); sel = s.id; syncUI(); scheduleRender();
+}
+
+// ---------- auto-detect the biggest stars ----------
+// Works on a ≤2000px copy: big bright stars keep wide, clipped cores; small ones shrink away.
+// Thresholds from near-saturation downward until enough separate blobs exist, ranks blobs by
+// area, then refines each one on the full-resolution image with findStar().
+function detectBiggest(N) {
+  const k = Math.min(1, 2000 / Math.max(W, H)), w = Math.max(1, Math.round(W * k)), h = Math.max(1, Math.round(H * k));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d', {willReadFrequently: true}); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, n = w * h, L = new Float32Array(n);
+  let mx = 0;
+  for (let i = 0; i < n; i++) { const v = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; L[i] = v; if (v > mx) mx = v; }
+  const samp = []; for (let i = 0; i < n; i += 61) samp.push(L[i]); samp.sort((a, b) => a - b);
+  const bg = samp[(samp.length * 0.5) | 0];
+  const lab = new Uint8Array(n), stack = new Int32Array(n);
+  let comps = [];
+  for (const lv of [0.95, 0.9, 0.82, 0.72, 0.6, 0.48]) {
+    const thr = bg + lv * (mx - bg); lab.fill(0); comps = [];
+    for (let s0 = 0; s0 < n; s0++) {
+      if (lab[s0] || L[s0] < thr) continue;
+      let sp = 0, area = 0, sx = 0, sy = 0; stack[sp++] = s0; lab[s0] = 1;
+      while (sp) {
+        const i = stack[--sp], px = i % w, py = (i / w) | 0; area++; sx += px; sy += py;
+        if (px > 0 && !lab[i - 1] && L[i - 1] >= thr) { lab[i - 1] = 1; stack[sp++] = i - 1; }
+        if (px < w - 1 && !lab[i + 1] && L[i + 1] >= thr) { lab[i + 1] = 1; stack[sp++] = i + 1; }
+        if (py > 0 && !lab[i - w] && L[i - w] >= thr) { lab[i - w] = 1; stack[sp++] = i - w; }
+        if (py < h - 1 && !lab[i + w] && L[i + w] >= thr) { lab[i + w] = 1; stack[sp++] = i + w; }
+      }
+      if (area >= 2) comps.push({area, x: (sx / area + 0.5) / k, y: (sy / area + 0.5) / k});
+    }
+    if (comps.length >= N) break;
+  }
+  comps.sort((a, b) => b.area - a.area);
+  const keep = stars.filter(s => !s.auto), found = [];
+  for (const cmp of comps) {
+    if (found.length >= N) break;
+    const R = Math.sqrt(cmp.area / Math.PI) / k * 2.5 + 8, f = findStar(cmp.x, cmp.y, R);
+    const clash = [...keep, ...found].some(s => Math.hypot(s.x - f.x, s.y - f.y) < Math.max(s.r, f.r) + 6);
+    if (!clash) found.push({id: nextId++, x: f.x, y: f.y, r: f.r, col: f.col, len: 1, thick: 1, gain: 1, auto: true});
+  }
+  return {keep, found};
+}
+$('autoN').addEventListener('input', e => { $('autoNo').textContent = e.target.value; });
+$('autoBtn').onclick = async () => {
+  if (!W) return;
+  const N = +$('autoN').value; status('Finding the biggest stars…'); $('autoBtn').disabled = true;
+  await new Promise(r => setTimeout(r, 30));
+  try {
+    const {keep, found} = detectBiggest(N);
+    pushHist(); stars = [...keep, ...found]; sel = null; syncUI(); scheduleRender();
+    status(found.length ? `Placed spikes on ${found.length} star${found.length > 1 ? 's' : ''}. Undo removes them; click a marker to fine-tune.` : 'No bright stars found in this image.', !found.length);
+  } catch (e) { status('Detection failed: ' + e.message, true); }
+  $('autoBtn').disabled = false;
+};
+
+// ---------- spike rendering ----------
+function normCol(c) { const m = Math.max(c[0], c[1], c[2], 1); return c.map(v => v * 255 / m); }
+function arm(c, x, y, a, L, w, rgb, alpha) {
+  const dx = Math.cos(a), dy = Math.sin(a), px = -dy * w / 2, py = dx * w / 2;
+  const tx = x + dx * L, ty = y + dy * L, g = c.createLinearGradient(x, y, tx, ty);
+  const [r, gg, b] = rgb.map(v => Math.round(v)), N = 28;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    let f = Math.exp(-2.2 * t) * Math.pow(1 - t, 0.7);
+    if (G.band > 0) f *= 1 - G.band * 0.55 * (0.5 - 0.5 * Math.cos(t * Math.PI * 2 * 7));
+    g.addColorStop(t, `rgba(${r},${gg},${b},${(alpha * f).toFixed(4)})`);
+  }
+  c.fillStyle = g; c.beginPath();
+  c.moveTo(x + px, y + py); c.lineTo(tx + px * 0.1, ty + py * 0.1);
+  c.lineTo(tx - px * 0.1, ty - py * 0.1); c.lineTo(x - px, y - py); c.closePath(); c.fill();
+}
+function drawStar(c, s) {
+  const L = G.len * (20 + 12 * s.r) * s.len, w = G.thick * (0.6 + 0.16 * s.r) * s.thick;
+  const alpha = clamp(G.bright * s.gain * 0.85, 0, 1);
+  const base = normCol(s.col), rgb = normCol(base.map(v => 255 * (1 - G.tint) + v * G.tint));
+  const rot = G.rot * Math.PI / 180, list = [];
+  const n = G.arms === 'jwst' ? 6 : G.arms;
+  for (let i = 0; i < n; i++) list.push([rot + i * 2 * Math.PI / n, 1, 1]);
+  if (G.arms === 'jwst') { list.push([rot + Math.PI / 2, 0.45, 0.7], [rot - Math.PI / 2, 0.45, 0.7]); }
+  const passes = [[1, 1]];
+  if (G.glow > 0.01) passes.push([1 + 3 * G.glow, 0.3 * G.glow], [1 + 9 * G.glow, 0.12 * G.glow]);
+  const chans = G.chroma > 0.01
+    ? [[[rgb[0], 0, 0], 1 + 0.12 * G.chroma], [[0, rgb[1], 0], 1 + 0.06 * G.chroma], [[0, 0, rgb[2]], 1]]
+    : [[rgb, 1]];
+  for (const [a, lm, wm] of list)
+    for (const [pw, pa] of passes)
+      for (const [cc, cl] of chans) arm(c, s.x, s.y, a, L * lm * cl, w * wm * pw, cc, alpha * pa);
+  if (G.halo > 0.01) {
+    const hr = s.r * (2 + 6 * G.halo), g = c.createRadialGradient(s.x, s.y, 0, s.x, s.y, hr);
+    const [r, gg, b] = rgb.map(v => Math.round(v)), a0 = 0.45 * G.halo * alpha;
+    g.addColorStop(0, `rgba(${r},${gg},${b},${a0})`); g.addColorStop(0.35, `rgba(${r},${gg},${b},${a0 * 0.35})`);
+    g.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+    c.fillStyle = g; c.beginPath(); c.arc(s.x, s.y, hr, 0, Math.PI * 2); c.fill();
+  }
+}
+function renderSpikes() {
+  kctx.globalCompositeOperation = 'source-over'; kctx.fillStyle = '#000'; kctx.fillRect(0, 0, W, H);
+  kctx.globalCompositeOperation = 'lighter';
+  for (const s of stars) drawStar(kctx, s);
+  kctx.globalCompositeOperation = 'source-over';
+}
+let raf = 0, spikesDirty = true;
+function scheduleRender(onlyView) { if (!onlyView) spikesDirty = true; if (!raf) raf = requestAnimationFrame(frame); }
+function frame() {
+  raf = 0;
+  if (spikesDirty && W) { renderSpikes(); spikesDirty = false; }
+  drawView();
+}
+function drawView() {
+  const cw = view.width, ch = view.height;
+  vctx.setTransform(1, 0, 0, 1, 0, 0); vctx.fillStyle = '#020306'; vctx.fillRect(0, 0, cw, ch);
+  if (!W) return;
+  vctx.setTransform(S * dpr, 0, 0, S * dpr, ox * dpr, oy * dpr);
+  vctx.imageSmoothingEnabled = S < 3;
+  vctx.drawImage(src, 0, 0);
+  if (showSpikes && stars.length) { vctx.globalCompositeOperation = 'screen'; vctx.drawImage(spk, 0, 0); vctx.globalCompositeOperation = 'source-over'; }
+  vctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (showMarkers && showSpikes) {
+    stars.forEach((s, i) => {
+      const x = s.x * S + ox, y = s.y * S + oy, r = Math.max(9, s.r * S + 6), on = s.id === sel;
+      vctx.lineWidth = on ? 2 : 1.25; vctx.strokeStyle = on ? '#ffcf6b' : '#8fd3ffcc';
+      vctx.beginPath(); vctx.arc(x, y, r, 0, Math.PI * 2); vctx.stroke();
+      if (on) {
+        vctx.beginPath(); vctx.moveTo(x - r - 6, y); vctx.lineTo(x - r + 3, y); vctx.moveTo(x + r - 3, y); vctx.lineTo(x + r + 6, y);
+        vctx.moveTo(x, y - r - 6); vctx.lineTo(x, y - r + 3); vctx.moveTo(x, y + r - 3); vctx.lineTo(x, y + r + 6); vctx.stroke();
+      }
+      vctx.font = '600 11px Instrument Sans, system-ui, sans-serif'; vctx.fillStyle = on ? '#ffcf6b' : '#8fd3ff';
+      vctx.fillText(String(i + 1), x + r * 0.72 + 3, y - r * 0.72 - 2);
+    });
+  }
+  $('zoomLbl').textContent = Math.round(S * 100) + '%';
+}
+
+// ---------- view ----------
+const stage = $('stage');
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  view.width = Math.max(1, Math.round(stage.clientWidth * dpr)); view.height = Math.max(1, Math.round(stage.clientHeight * dpr));
+  if (!moved) fit(); else scheduleRender(true);
+}
+let moved = false;
+const ro = new ResizeObserver(resize); ro.observe(stage);
+function fit() {
+  if (!W) return;
+  moved = false;
+  const cw = stage.clientWidth, ch = stage.clientHeight;
+  S = Math.min(cw / W, (ch - 40) / H) * 0.96; ox = (cw - W * S) / 2; oy = (ch - H * S) / 2 + 12;
+  scheduleRender(true);
+}
+function zoomAt(f, mx, my) {
+  const ns = clamp(S * f, 0.02, 32); f = ns / S; S = ns; moved = true;
+  ox = mx - (mx - ox) * f; oy = my - (my - oy) * f; scheduleRender(true);
+}
+const toImg = (mx, my) => [(mx - ox) / S, (my - oy) / S];
+function hit(mx, my) {
+  let best = null, bd = Infinity;
+  for (const s of stars) {
+    const x = s.x * S + ox, y = s.y * S + oy, d = Math.hypot(mx - x, my - y), r = Math.max(10, s.r * S + 7);
+    if (d <= r && (d < bd || s.id === sel)) { best = s; bd = s.id === sel ? -1 : d; }
+  }
+  return best;
+}
+
+let drag = null;
+view.addEventListener('pointerdown', e => {
+  if (!W || e.button > 0) return;
+  view.setPointerCapture(e.pointerId);
+  const r = view.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, s = showMarkers ? hit(mx, my) : null;
+  if (s) { sel = s.id; syncUI(); scheduleRender(true); drag = {mode: 'star', s, mx, my, sx: s.x, sy: s.y, moved: false}; }
+  else drag = {mode: 'pend', mx, my, ox, oy, alt: e.altKey};
+});
+view.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const r = view.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const dx = mx - drag.mx, dy = my - drag.my;
+  if (drag.mode === 'star') {
+    if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+    if (!drag.moved) { pushHist(); drag.moved = true; }
+    drag.s.x = drag.sx + dx / S; drag.s.y = drag.sy + dy / S; drag.s.auto = false; scheduleRender();
+  } else if (drag.mode === 'pend' && Math.hypot(dx, dy) > 4) { drag.mode = 'pan'; stage.classList.add('panning'); }
+  if (drag.mode === 'pan') { ox = drag.ox + dx; oy = drag.oy + dy; moved = true; scheduleRender(true); }
+});
+function endDrag(e) {
+  if (!drag) return;
+  if (drag.mode === 'pend') { const [ix, iy] = toImg(drag.mx, drag.my); if (ix >= 0 && iy >= 0 && ix < W && iy < H) addStar(ix, iy, !drag.alt); }
+  stage.classList.remove('panning'); drag = null;
+}
+view.addEventListener('pointerup', endDrag);
+view.addEventListener('pointercancel', () => { stage.classList.remove('panning'); drag = null; });
+view.addEventListener('wheel', e => {
+  e.preventDefault(); if (!W) return;
+  const r = view.getBoundingClientRect();
+  zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0018)), e.clientX - r.left, e.clientY - r.top);
+}, {passive: false});
+
+$('fitBtn').onclick = fit;
+$('inBtn').onclick = () => zoomAt(1.4, stage.clientWidth / 2, stage.clientHeight / 2);
+$('outBtn').onclick = () => zoomAt(1 / 1.4, stage.clientWidth / 2, stage.clientHeight / 2);
+$('undoBtn').onclick = undo; $('redoBtn').onclick = redoFn;
+function setMarkers(v) { showMarkers = v; $('mkBtn').setAttribute('aria-pressed', String(v)); scheduleRender(true); }
+$('mkBtn').onclick = () => setMarkers(!showMarkers);
+const cmp = $('cmpBtn');
+const cmpOn = () => { showSpikes = false; scheduleRender(true); }, cmpOff = () => { showSpikes = true; scheduleRender(true); };
+cmp.addEventListener('pointerdown', cmpOn); cmp.addEventListener('pointerup', cmpOff); cmp.addEventListener('pointerleave', cmpOff);
+function delSel() { const s = cur(); if (!s) return; pushHist(); stars = stars.filter(x => x !== s); sel = null; syncUI(); scheduleRender(); }
+$('delBtn').onclick = delSel;
+$('clearBtn').onclick = () => { if (!stars.length) return; pushHist(); stars = []; sel = null; syncUI(); scheduleRender(); status('Cleared. Undo brings them back.'); };
+
+document.addEventListener('keydown', e => {
+  const t = e.target, typing = t.tagName === 'INPUT' && t.type !== 'range';
+  if (typing) return;
+  const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+  if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redoFn() : undo(); return; }
+  if (mod && k === 'y') { e.preventDefault(); redoFn(); return; }
+  if (mod) return;
+  if ((e.key === 'Backspace' || e.key === 'Delete') && cur()) { e.preventDefault(); delSel(); }
+  else if (e.key === 'Escape') { sel = null; syncUI(); scheduleRender(true); }
+  else if (k === 'h') setMarkers(!showMarkers);
+  else if (k === 'f') fit();
+  else if (k === 'b' && !e.repeat) cmpOn();
+  else if (e.key.startsWith('Arrow') && cur() && t.type !== 'range') {
+    e.preventDefault(); const s = cur(), st = e.shiftKey ? 10 : 1;
+    if (!e.repeat) pushHist();
+    s.x += e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0;
+    s.y += e.key === 'ArrowUp' ? -st : e.key === 'ArrowDown' ? st : 0; scheduleRender();
+  }
+});
+document.addEventListener('keyup', e => { if (e.key.toLowerCase() === 'b') cmpOff(); });
+
+// ---------- loading ----------
+function useCanvas(c, name) {
+  W = c.width; H = c.height; src.width = spk.width = W; src.height = spk.height = H;
+  sctx.drawImage(c, 0, 0); fileName = name;
+  stars = []; sel = null; hist.length = 0; redo.length = 0; spikesDirty = true; fit(); syncUI();
+}
+function loadFile(f) {
+  if (!f || !/^image\//.test(f.type)) { status('That file is not an image this browser can open (JPEG, PNG or WebP).', true); return; }
+  const url = URL.createObjectURL(f), im = new Image();
+  im.onload = () => {
+    const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+    c.getContext('2d').drawImage(im, 0, 0); URL.revokeObjectURL(url);
+    useCanvas(c, f.name.replace(/\.[^.]+$/, ''));
+    $('demoTag').hidden = true;
+    $('fileInfo').textContent = `${f.name} · ${W} × ${H}px`;
+    status('Click the stars you want to give spikes.');
+  };
+  im.onerror = () => status('Could not read that image. TIFF and RAW need converting to JPEG or PNG first.', true);
+  im.src = url;
+}
+$('openBtn').onclick = () => $('file').click();
+$('file').onchange = e => loadFile(e.target.files[0]);
+['dragenter', 'dragover'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); stage.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); stage.classList.remove('over'); }));
+stage.addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
+
+// ---------- export ----------
+function status(msg, err) { const s = $('status'); s.textContent = msg; s.classList.toggle('err', !!err); }
+const dlP = (window.claude && typeof window.claude.use === 'function') ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null);
+async function exportImg(type) {
+  if (!W) return;
+  status('Rendering full resolution…');
+  await new Promise(r => setTimeout(r, 30));
+  if (spikesDirty) { renderSpikes(); spikesDirty = false; }
+  const out = document.createElement('canvas'); out.width = W; out.height = H;
+  const o = out.getContext('2d'); o.drawImage(src, 0, 0);
+  if (stars.length) { o.globalCompositeOperation = 'screen'; o.drawImage(spk, 0, 0); }
+  const ext = type === 'image/png' ? 'png' : 'jpg', name = `${fileName}_spikes.${ext}`;
+  const blob = await new Promise(r => out.toBlob(r, type, 0.95));
+  if (!blob) { status('The browser could not encode an image this large.', true); return; }
+  const dl = await dlP;
+  if (dl) {
+    try { await dl.save({filename: name, data: blob}); status(`Saved ${name}`); return; }
+    catch (e) { if (e && e.code === 'declined') { status('Save cancelled.'); return; } if (e && e.code === 'rate_limited') { status('Another save is waiting. Try again in a moment.', true); return; } }
+  }
+  const url = URL.createObjectURL(blob);
+  if (window.top !== window && !dl) { $('modalImg').src = url; $('modal').classList.add('on'); status('Use Save Image As… on the preview.'); return; }
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  status(`Saved ${name}`);
+}
+$('pngBtn').onclick = () => exportImg('image/png');
+$('jpgBtn').onclick = () => exportImg('image/jpeg');
+$('modalClose').onclick = () => $('modal').classList.remove('on');
+
+// ---------- demo sky ----------
+function demo() {
+  const c = document.createElement('canvas'), w = 1800, h = 1200; c.width = w; c.height = h;
+  const x = c.getContext('2d'); let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  x.fillStyle = '#06080f'; x.fillRect(0, 0, w, h); x.globalCompositeOperation = 'lighter';
+  for (const [nx, ny, nr, a] of [[860, 560, 420, .22], [700, 760, 300, .18], [1080, 470, 260, .16], [980, 860, 340, .14]]) {
+    const g = x.createRadialGradient(nx, ny, 0, nx, ny, nr);
+    g.addColorStop(0, `rgba(70,110,210,${a})`); g.addColorStop(1, 'rgba(70,110,210,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+  }
+  const blob = (sx, sy, r, col, a) => {
+    const g = x.createRadialGradient(sx, sy, 0, sx, sy, r);
+    g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(0.4, `rgba(${col},${a * 0.45})`); g.addColorStop(1, `rgba(${col},0)`);
+    x.fillStyle = g; x.beginPath(); x.arc(sx, sy, r, 0, 7); x.fill();
+  };
+  const tones = ['255,240,220', '220,230,255', '255,210,170', '200,215,255', '255,255,255'];
+  for (let i = 0; i < 1400; i++) blob(rnd() * w, rnd() * h, 1 + rnd() * 2.6, tones[(rnd() * 5) | 0], 0.25 + rnd() * 0.75);
+  const big = [[880, 520, 22], [1190, 600, 19], [640, 430, 17], [760, 860, 20], [1080, 820, 16], [590, 520, 14], [990, 330, 15]];
+  for (const [bx, by, br] of big) { blob(bx, by, br * 5, '110,150,255', 0.35); blob(bx, by, br * 1.6, '225,235,255', 1); blob(bx, by, br * 0.8, '255,255,255', 1); }
+  useCanvas(c, 'demo-sky');
+  for (const [bx, by] of big) { const f = findStar(bx + 3, by - 2, 40); stars.push({id: nextId++, x: f.x, y: f.y, r: f.r, col: f.col, len: 1, thick: 1, gain: 1}); }
+  sel = stars[0].id; hist.length = 0; syncUI(); scheduleRender();
+  $('fileInfo').textContent = 'Demo sky · 1800 × 1200px. Open your own photo to replace it.';
+}
+syncUI(); resize(); demo();
+}
+</script>
+</body>
+</html>
